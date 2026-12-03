@@ -35,7 +35,7 @@ marker='# Installed by agentmail install-client.sh'
 check_command_path() {
     if [ -L "$1" ] ||
         { [ -e "$1" ] && { [ ! -f "$1" ] || ! grep -Fxq "$marker" "$1"; }; }; then
-        printf 'Existing command at %s. Move it before installing.\n' "$1" >&2
+        printf '%s に既存のコマンドがあります. インストールする前に移動してください.\n' "$1" >&2
         exit 1
     fi
 }
@@ -73,7 +73,7 @@ wrapper=$(mktemp "$command_dir/.agentmail.XXXXXXXX")
 chmod 700 "$wrapper"
 
 if [ "$1" = mac ]; then
-    # Like agentmail, the public command carries the installer marker.
+    # agentmail と同様に, 公開コマンドにもインストーラのマーカーを持たせる.
     hook_wrapper=$(mktemp "$command_dir/.agentmail-install-claude-hooks.XXXXXXXX")
     printf '%s\n' '#!/bin/sh' "$marker" \
         'exec "$HOME/.local/lib/agentmail/agentmail-install-claude-hooks" "$@"' > "$hook_wrapper"
