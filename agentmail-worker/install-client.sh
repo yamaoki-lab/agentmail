@@ -32,16 +32,29 @@ command_dir="$HOME/.local/bin"
 client_dir="$HOME/.local/lib/agentmail"
 command_path="$command_dir/agentmail"
 marker='# Installed by agentmail install-client.sh'
-if [ -L "$command_path" ] ||
-    { [ -e "$command_path" ] && { [ ! -f "$command_path" ] || ! grep -Fxq "$marker" "$command_path"; }; }; then
-    printf 'Existing command at %s. Move it before installing.\n' "$command_path" >&2
-    exit 1
+check_command_path() {
+    if [ -L "$1" ] ||
+        { [ -e "$1" ] && { [ ! -f "$1" ] || ! grep -Fxq "$marker" "$1"; }; }; then
+        printf 'Existing command at %s. Move it before installing.\n' "$1" >&2
+        exit 1
+    fi
+}
+
+check_command_path "$command_path"
+if [ "$1" = mac ]; then
+    hook_installer_path="$command_dir/agentmail-install-claude-hooks"
+    check_command_path "$hook_installer_path"
 fi
 
 mkdir -p "$command_dir" "$client_dir"
 stage=$(mktemp -d "$client_dir/.install.XXXXXXXX")
 wrapper=
-trap 'rm -rf -- "$stage"; if [ -n "$wrapper" ]; then rm -f -- "$wrapper"; fi' EXIT
+hook_wrapper=
+trap '
+    rm -rf -- "$stage"
+    if [ -n "$wrapper" ]; then rm -f -- "$wrapper"; fi
+    if [ -n "$hook_wrapper" ]; then rm -f -- "$hook_wrapper"; fi
+' EXIT
 for name in $binary_names; do
     install -m 700 "$binary_directory/$name" "$stage/$name"
     if [ "$name" != agentmail-hook ] && ! "$stage/$name" --help >/dev/null; then
@@ -59,13 +72,20 @@ wrapper=$(mktemp "$command_dir/.agentmail.XXXXXXXX")
 } > "$wrapper"
 chmod 700 "$wrapper"
 
-mv -f -- "$stage/agentmail-ssh" "$stage/agentmail-hook" "$stage/known-hosts" "$client_dir/"
 if [ "$1" = mac ]; then
-    # Stage in the destination directory so the live command is replaced atomically.
-    hook_installer=$(mktemp "$command_dir/.agentmail-install-claude-hooks.XXXXXXXX")
-    trap 'rm -rf -- "$stage"; rm -f -- "$wrapper" "$hook_installer"' EXIT
-    install -m 700 "$stage/agentmail-install-claude-hooks" "$hook_installer"
-    mv -f -- "$hook_installer" "$command_dir/agentmail-install-claude-hooks"
+    # Like agentmail, the public command carries the installer marker.
+    hook_wrapper=$(mktemp "$command_dir/.agentmail-install-claude-hooks.XXXXXXXX")
+    printf '%s\n' '#!/bin/sh' "$marker" \
+        'exec "$HOME/.local/lib/agentmail/agentmail-install-claude-hooks" "$@"' > "$hook_wrapper"
+    chmod 700 "$hook_wrapper"
+fi
+
+for name in $binary_names; do
+    mv -f -- "$stage/$name" "$client_dir/"
+done
+mv -f -- "$stage/known-hosts" "$client_dir/"
+if [ "$1" = mac ]; then
+    mv -f -- "$hook_wrapper" "$hook_installer_path"
 fi
 mv -f -- "$wrapper" "$command_path"
 printf 'Installed: %s\n' "$command_path"
