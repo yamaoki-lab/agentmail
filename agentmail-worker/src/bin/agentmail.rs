@@ -208,7 +208,13 @@ fn inline_git_patch(from: &str, to: &[String], cc: &[String], source: &[u8]) -> 
     if patch.ctype.mimetype != "text/plain" {
         return Err(invalid("expected a text/plain git format-patch message").into());
     }
-    let body = patch.get_body()?;
+    let body = if patch.ctype.params.contains_key("charset") {
+        patch.get_body()?
+    } else {
+        // git format-patch can emit UTF-8 diffs without a charset header.
+        String::from_utf8(patch.get_body_raw()?)
+            .map_err(|_| invalid("patch body is not UTF-8 and has no declared charset"))?
+    };
     if !body.lines().any(|line| line.starts_with("diff --git ")) {
         return Err(invalid("no Git diff in patch body").into());
     }
@@ -663,7 +669,7 @@ mod tests {
             "--- /dev/null\n",
             "+++ b/note.txt\n",
             "@@ -0,0 +1 @@\n",
-            "+note\n",
+            "+日本語の差分\n",
         );
         let sender = "alpha@agentmail.test";
         let mut uploaded = Vec::new();
@@ -694,8 +700,8 @@ mod tests {
         assert_eq!(git(&["log", "-1", "--format=%an <%ae>%n%aI%n%B"]).trim(),
                    "Original Author <author@example.test>\n2026-11-22T00:01:00+09:00\nAdd note\n\nPreserve this message.");
         assert_eq!(
-            std::fs::read_to_string(directory.join("note.txt")).unwrap(),
-            "note\n"
+            std::fs::read(directory.join("note.txt")).unwrap(),
+            "日本語の差分\n".as_bytes()
         );
         std::fs::remove_dir_all(directory).unwrap();
         let series = format!("{patch}{patch}");
