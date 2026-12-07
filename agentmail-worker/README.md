@@ -37,6 +37,21 @@ cargo build --release --locked --bin agentmail-ssh --bin agentmail-hook --bin ag
 sh install-client.sh mac ../agentmail.conf
 ```
 
+### macOS で v0.1.0 または v0.1.1 から更新する場合
+
+旧版が `~/.local/bin/agentmail-install-claude-hooks` に置いた実行ファイルが残っていると, 新しいインストーラは上書きを防ぐために停止する.
+そのファイルが旧版のインストールで配置されたものだと確認してから, 退避先を作って移動する.
+
+```sh
+backup_dir=$(mktemp -d "$HOME/.agentmail-backup.XXXXXXXX") &&
+  mv "$HOME/.local/bin/agentmail-install-claude-hooks" "$backup_dir/"
+```
+
+退避できたら, 上記の `sh install-client.sh mac ../agentmail.conf` を再実行する.
+Claude の設定 (`~/.claude/settings.json`) や Agentmail の通知状態は, 元の場所のままで使える.
+
+### 開発コンテナへのインストール
+
 開発コンテナでは, その環境向けに `agentmail-ssh` と `agentmail-hook` をビルドし, `sh install-client.sh development ../agentmail.conf` を実行する. どちらもビルド出力が `target/release` 以外なら, そのディレクトリを第3引数に指定する. コマンドが PATH に出ない場合は `$HOME/.local/bin/agentmail` で実行できる.
 
 ## 会話登録と通知
