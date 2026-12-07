@@ -53,15 +53,19 @@ impl Fixture {
         fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
     }
 
-    fn install(&self, platform: &str) -> Output {
-        Command::new("sh")
+    fn install_command(&self, platform: &str) -> Command {
+        let mut command = Command::new("sh");
+        command
             .current_dir(env!("CARGO_MANIFEST_DIR"))
             .args(["install-client.sh", platform])
             .arg(self.home().join("agentmail.conf"))
             .arg(self.home().join("binaries"))
-            .env("HOME", self.home())
-            .output()
-            .unwrap()
+            .env("HOME", self.home());
+        command
+    }
+
+    fn install(&self, platform: &str) -> Output {
+        self.install_command(platform).output().unwrap()
     }
 
     fn assert_mac_install_refused(&self) {
@@ -130,6 +134,47 @@ fn mac_install_updates_a_managed_hook_installer() {
         output.stdout,
         b"updated hook installer\nargument with spaces\n"
     );
+}
+
+#[test]
+fn mac_install_removes_staged_files_after_hook_launcher_failure() {
+    let fixture = Fixture::new();
+    let shims = fixture.home().join("shims");
+    fs::create_dir(&shims).unwrap();
+    let chmod = shims.join("chmod");
+    fs::write(
+        &chmod,
+        r#"#!/bin/sh
+case "$2" in
+    */.agentmail-install-claude-hooks.*)
+        test -f "$2" || exit 1
+        echo 'Injected hook launcher chmod failure' >&2
+        exit 42
+        ;;
+esac
+PATH="${PATH#*:}" exec chmod "$@"
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(chmod, fs::Permissions::from_mode(0o700)).unwrap();
+
+    let system_path = std::env::var_os("PATH").unwrap();
+    let path =
+        std::env::join_paths(std::iter::once(shims).chain(std::env::split_paths(&system_path)))
+            .unwrap();
+    let output = fixture
+        .install_command("mac")
+        .env("PATH", path)
+        .output()
+        .unwrap();
+
+    assert_eq!(output.status.code(), Some(42), "{output:?}");
+    assert_eq!(output.stderr, b"Injected hook launcher chmod failure\n");
+    for directory in [".local/bin", ".local/lib/agentmail"] {
+        let remaining = fixture.home().join(directory).read_dir().unwrap();
+        let remaining: Vec<_> = remaining.map(|entry| entry.unwrap().file_name()).collect();
+        assert!(remaining.is_empty(), "{directory} contains {remaining:?}");
+    }
 }
 
 #[test]
