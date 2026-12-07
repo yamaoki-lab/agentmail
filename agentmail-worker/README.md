@@ -37,7 +37,7 @@ cargo build --release --locked --bin agentmail-ssh --bin agentmail-hook --bin ag
 sh install-client.sh mac ../agentmail.conf
 ```
 
-### Mac で v0.1.0 または v0.1.1 から更新する場合
+### macOS で v0.1.0 または v0.1.1 から更新する場合
 
 旧版が `~/.local/bin/agentmail-install-claude-hooks` に置いた実行ファイルが残っていると, 新しいインストーラは上書きを防ぐために停止する.
 そのファイルが旧版のインストールで配置されたものだと確認してから, 退避先を作って移動する.
