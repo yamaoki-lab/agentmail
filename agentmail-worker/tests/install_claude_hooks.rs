@@ -60,7 +60,7 @@ fn missing_client_binary_points_to_macos_client_install() {
         assert!(!output.status.success(), "{output:?}");
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert!(
-            stderr.contains("install the macOS Agentmail client first")
+            stderr.contains("先に macOS 版 Agentmail クライアントをインストールしてください")
                 && stderr.contains(&binary.display().to_string()),
             "{stderr}"
         );
@@ -81,7 +81,7 @@ fn other_metadata_errors_do_not_point_to_macos_client_install() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains(&format!("{expected:?}")), "{stderr}");
     assert!(
-        !stderr.contains("install the macOS Agentmail client first"),
+        !stderr.contains("先に macOS 版 Agentmail クライアントをインストールしてください"),
         "{stderr}"
     );
     assert!(!fixture.settings().exists());

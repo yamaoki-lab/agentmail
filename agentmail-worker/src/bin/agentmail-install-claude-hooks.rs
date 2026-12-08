@@ -86,7 +86,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             Err(error) => return Err(error.into()),
         }
         return Err(invalid(format!(
-            "install the macOS Agentmail client first; missing or non-executable binary: {}",
+            "先に macOS 版 Agentmail クライアントをインストールしてください. バイナリが見つからないか, 実行可能ではありません: {}",
             binary.display()
         ))
         .into());
