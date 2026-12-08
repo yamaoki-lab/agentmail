@@ -79,14 +79,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let path = home.join(".claude/settings.json");
     for name in ["agentmail-hook", "agentmail-ssh"] {
         let binary = home.join(".local/lib/agentmail").join(name);
-        let info = binary.metadata()?;
-        if !info.is_file() || info.permissions().mode() & 0o111 == 0 {
-            return Err(invalid(format!(
-                "install the Mac Agentmail client first; missing {}",
-                binary.display()
-            ))
-            .into());
+        match binary.metadata() {
+            Ok(info) if info.is_file() && info.permissions().mode() & 0o111 != 0 => continue,
+            Ok(_) => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.into()),
         }
+        return Err(invalid(format!(
+            "先に macOS 版 Agentmail クライアントをインストールしてください. バイナリが見つからないか, 実行可能ではありません: {}",
+            binary.display()
+        ))
+        .into());
     }
     let read = || match fs::symlink_metadata(&path) {
         Ok(meta) if meta.is_file() => {
