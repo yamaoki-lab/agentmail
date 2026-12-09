@@ -188,3 +188,104 @@ fn development_install_leaves_the_hook_installer_alone() {
 
     assert_eq!(fs::read(path).unwrap(), CUSTOM_COMMAND);
 }
+
+const CLIENT_CONFIG: &str = "\
+MAC_SSH_HOST=mail.example.test
+MAC_SSH_PORT=65535
+MAC_IPV4=yes
+MAC_SSH_KEY=/example/mac key
+MAC_KNOWN_HOSTS=/example/mac hosts
+CODEX_SSH_HOST=2001:db8::1
+CODEX_SSH_PORT=1
+CODEX_IPV4=no
+CODEX_SSH_KEY=/example/development key
+CODEX_KNOWN_HOSTS=/example/development hosts
+";
+
+fn select_config(platform: &str, contents: &str) -> Output {
+    let directory =
+        TemporaryDirectory::new(&std::env::temp_dir(), "agentmail-client-config-test.").unwrap();
+    let config = directory.path().join("agentmail.conf");
+    fs::write(&config, contents).unwrap();
+
+    Command::new("sh")
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .args([
+            "-c",
+            r#"
+set -eu
+. ./deployment-config.sh
+read_deployment_config "$2"
+select_client_config "$1"
+printf '%s\n' "$host" "$port" "$ipv4" "$key" "$known_hosts"
+"#,
+            "select-client-config",
+            platform,
+        ])
+        .arg(config)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn client_config_selects_platform_values_and_accepts_port_boundaries() {
+    let mac = select_config("mac", CLIENT_CONFIG);
+    assert!(mac.status.success(), "{mac:?}");
+    assert_eq!(
+        mac.stdout,
+        b"mail.example.test\n65535\n--ipv4\n/example/mac key\n/example/mac hosts\n"
+    );
+
+    let development = select_config("development", CLIENT_CONFIG);
+    assert!(development.status.success(), "{development:?}");
+    assert_eq!(
+        development.stdout,
+        b"2001:db8::1\n1\n\n/example/development key\n/example/development hosts\n"
+    );
+}
+
+#[test]
+fn client_config_rejects_invalid_ssh_options() {
+    let cases: &[(&str, &str, &[&str])] = &[
+        (
+            "SSH_HOST",
+            "Invalid SSH host",
+            &["", "-hostname", "mail example.test"],
+        ),
+        (
+            "SSH_PORT",
+            "Invalid SSH port",
+            &["", "0", "02222", "100000000000000000000", "22x", "65536"],
+        ),
+        ("IPV4", "Set the IPv4 option to yes or no", &["true"]),
+        (
+            "SSH_KEY",
+            "SSH key path must be an absolute path",
+            &["relative/key"],
+        ),
+        (
+            "KNOWN_HOSTS",
+            "known_hosts path must be an absolute path",
+            &["relative/hosts"],
+        ),
+    ];
+    for (option, diagnostic, values) in cases {
+        let prefix = format!("MAC_{option}=");
+        let original = CLIENT_CONFIG
+            .lines()
+            .find(|line| line.starts_with(&prefix))
+            .unwrap();
+        for value in *values {
+            let config = CLIENT_CONFIG.replace(original, &format!("{prefix}{value}"));
+            let output = select_config("mac", &config);
+            assert_eq!(
+                output.status.code(),
+                Some(1),
+                "{option}={value:?}: {output:?}"
+            );
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert!(stderr.contains(diagnostic), "{option}={value:?}: {stderr}");
+            assert!(output.stdout.is_empty(), "{option}={value:?}: {output:?}");
+        }
+    }
+}
