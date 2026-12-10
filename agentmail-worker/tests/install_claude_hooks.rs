@@ -255,3 +255,26 @@ fn apply_adds_unrestricted_hook_alongside_matching_command_with_a_matcher() {
         })
     );
 }
+
+#[test]
+fn apply_preserves_hooks_with_explicit_unrestricted_matchers() {
+    for matcher in ["", "*"] {
+        let fixture = Fixture::new();
+        let mut post_tool_use = installed_hook(false);
+        post_tool_use["matcher"] = json!(matcher);
+        let settings = json!({
+            "hooks": {"PostToolUse": [post_tool_use], "Stop": [installed_hook(true)]}
+        });
+        let mut original = serde_json::to_vec_pretty(&settings).unwrap();
+        original.push(b'\n');
+        fixture.write_settings(&original);
+
+        let output = fixture.run(&["--apply"]);
+        assert!(output.status.success(), "matcher {matcher:?}: {output:?}");
+        assert_eq!(
+            fs::read(fixture.settings()).unwrap(),
+            original,
+            "matcher {matcher:?}"
+        );
+    }
+}
