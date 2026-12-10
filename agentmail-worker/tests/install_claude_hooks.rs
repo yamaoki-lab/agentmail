@@ -192,3 +192,66 @@ fn apply_rejects_a_settings_symlink_without_writing() {
     assert_eq!(fs::read_link(path).unwrap(), target);
     assert_eq!(fs::read(target).unwrap(), original);
 }
+
+fn assert_unusable_client_binary(fixture: &Fixture, binary: &std::path::Path) {
+    let original = b"{ \"env\": {\"EXAMPLE\": \"on\"} }\n";
+    fixture.write_settings(original);
+
+    let output = fixture.run(&["--apply"]);
+    assert!(!output.status.success(), "{output:?}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("先に macOS 版 Agentmail クライアントをインストールしてください")
+            && stderr.contains(&binary.display().to_string()),
+        "{stderr}"
+    );
+    assert_eq!(fs::read(fixture.settings()).unwrap(), original);
+}
+
+#[test]
+fn apply_rejects_non_executable_client_binaries() {
+    for name in BINARIES {
+        let fixture = Fixture::new();
+        let binary = fixture.binary(name);
+        fs::set_permissions(&binary, fs::Permissions::from_mode(0o600)).unwrap();
+
+        assert_unusable_client_binary(&fixture, &binary);
+    }
+}
+
+#[test]
+fn apply_rejects_directories_in_place_of_client_binaries() {
+    for name in BINARIES {
+        let fixture = Fixture::new();
+        let binary = fixture.binary(name);
+        fs::remove_file(&binary).unwrap();
+        fs::create_dir(&binary).unwrap();
+        fs::set_permissions(&binary, fs::Permissions::from_mode(0o700)).unwrap();
+
+        assert_unusable_client_binary(&fixture, &binary);
+    }
+}
+
+#[test]
+fn apply_adds_unrestricted_hook_alongside_matching_command_with_a_matcher() {
+    let fixture = Fixture::new();
+    let mut restricted = installed_hook(false);
+    restricted["matcher"] = json!("Bash");
+    let original = json!({
+        "hooks": {"PostToolUse": [restricted], "Stop": [installed_hook(true)]}
+    });
+    fixture.write_settings(&serde_json::to_vec(&original).unwrap());
+
+    let output = fixture.run(&["--apply"]);
+    assert!(output.status.success(), "{output:?}");
+    let installed: Value = serde_json::from_slice(&fs::read(fixture.settings()).unwrap()).unwrap();
+    assert_eq!(
+        installed,
+        json!({
+            "hooks": {
+                "PostToolUse": [restricted, installed_hook(false)],
+                "Stop": [installed_hook(true)]
+            }
+        })
+    );
+}
