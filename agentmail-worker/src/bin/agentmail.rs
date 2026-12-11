@@ -788,7 +788,7 @@ mod tests {
             &patch,
         );
         let Err(error) = result else {
-            panic!("patch without a charset accepted invalid UTF-8");
+            panic!("charset の指定がないパッチが不正な UTF-8 を受け入れました");
         };
         assert_eq!(
             error.to_string(),
