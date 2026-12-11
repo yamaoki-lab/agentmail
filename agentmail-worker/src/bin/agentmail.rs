@@ -631,13 +631,28 @@ mod tests {
 
     #[test]
     fn inline_git_patch_applies_with_the_original_author() {
+        assert_inline_git_patch_applies("", "Preserve this message.");
+    }
+
+    #[test]
+    fn inline_git_patch_applies_with_declared_utf8() {
+        assert_inline_git_patch_applies(
+            "Content-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n",
+            "日本語のコミットメッセージ",
+        );
+    }
+
+    fn assert_inline_git_patch_applies(mime_headers: &str, commit_message: &str) {
         use std::process::Command;
-        let directory =
-            std::env::temp_dir().join(format!("agentmail-inline-{}", std::process::id()));
-        std::fs::create_dir(&directory).unwrap();
+        let directory = agentmail_worker::runtime::TemporaryDirectory::new(
+            &std::env::temp_dir(),
+            "agentmail-inline.",
+        )
+        .unwrap();
+        let directory = directory.path();
         let git = |args: &[&str]| {
             let output = Command::new("git")
-                .current_dir(&directory)
+                .current_dir(directory)
                 .env("GIT_CONFIG_NOSYSTEM", "1")
                 .env("GIT_CONFIG_GLOBAL", "/dev/null")
                 .args([
@@ -657,19 +672,22 @@ mod tests {
             );
             String::from_utf8(output.stdout).unwrap()
         };
-        let patch = concat!(
-            "From 0123456789012345678901234567890123456789 Mon Sep 17 00:00:00 2001\n",
-            "From: Original Author <author@example.test>\n",
-            "Date: Sun, 22 Nov 2026 00:01:00 +0900\n",
-            "Subject: [PATCH] Add note\n\n",
-            "Preserve this message.\n\n",
-            "---\n",
-            "diff --git a/note.txt b/note.txt\n",
-            "new file mode 100644\n",
-            "--- /dev/null\n",
-            "+++ b/note.txt\n",
-            "@@ -0,0 +1 @@\n",
-            "+日本語の差分\n",
+        let patch = format!(
+            concat!(
+                "From 0123456789012345678901234567890123456789 Mon Sep 17 00:00:00 2001\n",
+                "From: Original Author <author@example.test>\n",
+                "Date: Sun, 22 Nov 2026 00:01:00 +0900\n",
+                "Subject: [PATCH] Add note\n{}\n",
+                "{}\n\n",
+                "---\n",
+                "diff --git a/note.txt b/note.txt\n",
+                "new file mode 100644\n",
+                "--- /dev/null\n",
+                "+++ b/note.txt\n",
+                "@@ -0,0 +1 @@\n",
+                "+日本語の差分\n",
+            ),
+            mime_headers, commit_message
         );
         let sender = "alpha@agentmail.test";
         let mut uploaded = Vec::new();
@@ -687,31 +705,95 @@ mod tests {
             mail.headers.get_first_value("From").as_deref(),
             Some(sender)
         );
-        assert!(display_part(&mail)
-            .unwrap()
-            .get_body()
-            .unwrap()
-            .contains("diff --git "));
+        assert!(
+            display_part(&mail)
+                .unwrap()
+                .get_body()
+                .unwrap()
+                .contains("diff --git ")
+        );
         assert!(mail.subparts.is_empty());
         std::fs::write(directory.join("inline.eml"), raw).unwrap();
         git(&["init", "-q"]);
         git(&["commit", "-qm", "base", "--allow-empty"]);
         git(&["am", "inline.eml"]);
-        assert_eq!(git(&["log", "-1", "--format=%an <%ae>%n%aI%n%B"]).trim(),
-                   "Original Author <author@example.test>\n2026-11-22T00:01:00+09:00\nAdd note\n\nPreserve this message.");
+        assert_eq!(
+            git(&["log", "-1", "--format=%an <%ae>%n%aI%n%B"]).trim(),
+            format!(
+                "Original Author <author@example.test>\n2026-11-22T00:01:00+09:00\nAdd note\n\n{commit_message}"
+            )
+        );
         assert_eq!(
             std::fs::read(directory.join("note.txt")).unwrap(),
             "日本語の差分\n".as_bytes()
         );
-        std::fs::remove_dir_all(directory).unwrap();
         let series = format!("{patch}{patch}");
-        assert!(inline_git_patch(
-            sender,
+        assert!(
+            inline_git_patch(
+                sender,
+                &["beta@agentmail.test".to_owned()],
+                &[],
+                series.as_bytes()
+            )
+            .is_err()
+        );
+    }
+
+    fn inline_patch_with_windows_1252_diff(mime_headers: &str) -> Vec<u8> {
+        let mut patch = format!(
+            concat!(
+                "From 0123456789012345678901234567890123456789 Mon Sep 17 00:00:00 2001\n",
+                "From: Original Author <author@example.test>\n",
+                "Date: Sun, 22 Nov 2026 00:01:00 +0900\n",
+                "Subject: [PATCH] Add price\n{}\n",
+                "---\n",
+                "diff --git a/price.txt b/price.txt\n",
+                "new file mode 100644\n",
+                "--- /dev/null\n",
+                "+++ b/price.txt\n",
+                "@@ -0,0 +1 @@\n",
+            ),
+            mime_headers
+        )
+        .into_bytes();
+        patch.extend_from_slice(b"+\x801\n");
+        patch
+    }
+
+    #[test]
+    fn inline_git_patch_decodes_declared_legacy_charset() {
+        let patch = inline_patch_with_windows_1252_diff(
+            "Content-Type: text/plain; charset=windows-1252\nContent-Transfer-Encoding: 8bit\n",
+        );
+        let message = inline_git_patch(
+            "alpha@agentmail.test",
             &["beta@agentmail.test".to_owned()],
             &[],
-            series.as_bytes()
+            &patch,
         )
-        .is_err());
+        .unwrap();
+        let raw = message.formatted();
+        let mail = mailparse::parse_mail(&raw).unwrap();
+        let body = display_part(&mail).unwrap().get_body().unwrap();
+        assert!(body.lines().any(|line| line == "+€1"), "{body:?}");
+    }
+
+    #[test]
+    fn inline_git_patch_rejects_invalid_utf8_without_charset() {
+        let patch = inline_patch_with_windows_1252_diff("");
+        let result = inline_git_patch(
+            "alpha@agentmail.test",
+            &["beta@agentmail.test".to_owned()],
+            &[],
+            &patch,
+        );
+        let Err(error) = result else {
+            panic!("charset の指定がないパッチが不正な UTF-8 を受け入れました");
+        };
+        assert_eq!(
+            error.to_string(),
+            "patch body is not UTF-8 and has no declared charset"
+        );
     }
 
     #[test]
