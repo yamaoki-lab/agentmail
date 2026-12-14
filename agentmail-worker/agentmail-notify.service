@@ -1,6 +1,6 @@
 [Unit]
 Description=Agentmail IMAP notification bridge
-# A failed prerequisite must reach ExecStartPre so Restart can retry it.
+# Restart で再試行できるようにするため, 前提条件の失敗は ExecStartPre に到達させる必要がある.
 Wants=agentmail-mail.service
 After=agentmail-mail.service
 PartOf=agentmail-mail.service
