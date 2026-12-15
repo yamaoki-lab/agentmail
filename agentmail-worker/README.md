@@ -23,6 +23,10 @@ cargo build --release --locked --bins
 sudo sh install-vm-notifications.sh /absolute/path/to/agentmail.conf
 ```
 
+通知サービスはメールサービスの起動完了を待つ. メールの起動に失敗した場合, systemd は通知の起動を再試行し, メールの起動を再度要求する. 再試行時には, 必要に応じて既存のメールコンテナを起動する. メールが稼働中の状態で通知を再起動しても, メールサービスは実行されたままとなる.
+
+既存のホストでは, 更新された `agentmail-notify.service` は `systemctl daemon-reload` の後に有効になる. インストーラは通知ユニットを置き換えて通常は通知を再起動するため, ウォッチャーの接続が一時的に切断される. 既存のメールユニットと Maildir は保持される. 通知の再起動を遅らせるには `--stage` を使用する. 起動の失敗は `journalctl -b -u agentmail-mail.service -u agentmail-notify.service` で確認する.
+
 ## Mac と開発コンテナ
 
 `agentmail.conf.example` を各マシンの `agentmail.conf` にコピーし, 使用する側の設定を埋める. パスは絶対パスで, 引用符や `$HOME` の展開は不要. `*_SSH_KEY` には手元で作成した初期接続用の秘密鍵のパスを指定する. パスフレーズ付きの鍵は実行前に SSH エージェントに読み込む.
