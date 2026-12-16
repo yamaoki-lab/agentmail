@@ -72,3 +72,18 @@ Codex では `~/.codex/hooks.json` の PostToolUse と Stop に, 次のコマン
 ```
 
 フックは登録済みの会話で新着の差出人, 件名, 未読件数を通知する. 本文は `agentmail read UID` で読む.
+
+## Testing the notification unit
+
+Run the unit-file checks with `cargo test --locked` from this directory.
+On Linux, run the following from a login session with a running systemd
+user manager and Python 3:
+
+```sh
+python3 test-notification-unit.py
+```
+
+The test uses temporary user units with a dummy mail service that times out
+on its first start. It checks that notifications recover, that restarting
+notifications keeps the same mail service invocation, and that stopping mail
+also stops notifications. Run it as the logged-in user.
