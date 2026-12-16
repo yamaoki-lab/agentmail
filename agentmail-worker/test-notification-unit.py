@@ -1,4 +1,4 @@
-"""Exercise the shipped notification dependencies in a Linux user manager."""
+"""Linux のユーザマネージャ上で, 配布する通知ユニットの依存関係を検証する."""
 
 import os
 from pathlib import Path
@@ -34,7 +34,7 @@ def wait_for_active(unit):
         if active(unit):
             return
         time.sleep(0.2)
-    raise RuntimeError(f"{unit} did not recover after the first mail startup failed")
+    raise RuntimeError(f"最初のメール起動が失敗した後, {unit} が復旧しませんでした")
 
 
 def exercise(root, unit_dir):
@@ -44,7 +44,7 @@ def exercise(root, unit_dir):
     unit = unit.replace("/usr/bin/systemctl --quiet", "/usr/bin/systemctl --user --quiet")
     unit = re.sub(r"^EnvironmentFile=.*\n", "", unit, flags=re.M)
     unit = re.sub(r"^ExecStart=.*$", f'ExecStart=/bin/sh "{root}/notify"', unit, flags=re.M)
-    # The test shell delegates readiness reporting to systemd-notify.
+    # テスト用シェルは準備完了の通知を systemd-notify に委譲する.
     unit = unit.replace("Type=notify\n", "Type=notify\nNotifyAccess=all\n")
 
     (root / "mail").write_text(
@@ -71,20 +71,20 @@ def exercise(root, unit_dir):
         systemctl("start", "--no-block", notify)
         wait_for_active(notify)
         if (root / "early").exists() or not active(mail):
-            raise RuntimeError("notifications started while mail was inactive")
-        print("PASS: notifications recovered after mail startup failure", flush=True)
+            raise RuntimeError("メールが非アクティブな間に通知が起動しました")
+        print("PASS: メールの起動失敗後に通知が復旧しました", flush=True)
 
         mail_invocation = invocation(mail)
         systemctl("restart", notify)
         if not mail_invocation or not active(mail) or invocation(mail) != mail_invocation:
-            raise RuntimeError("restarting notifications interrupted the mail service")
-        print("PASS: restarting notifications left mail running", flush=True)
+            raise RuntimeError("通知の再起動によってメールサービスが中断されました")
+        print("PASS: 通知を再起動してもメールの実行が維持されました", flush=True)
 
         systemctl("stop", mail)
         notify_state = systemctl("show", "--property=ActiveState", "--value", notify).stdout.strip()
         if notify_state != "inactive":
-            raise RuntimeError(f"stopping mail left notifications {notify_state}")
-        print("PASS: stopping mail stopped notifications", flush=True)
+            raise RuntimeError(f"メールを停止しても通知が {notify_state} のまま残りました")
+        print("PASS: メールの停止により通知も停止しました", flush=True)
     finally:
         systemctl("stop", notify, mail, check=False)
         systemctl("reset-failed", notify, mail, check=False)
@@ -96,7 +96,7 @@ def exercise(root, unit_dir):
 def main():
     runtime = os.environ.get("XDG_RUNTIME_DIR")
     if not runtime:
-        raise RuntimeError("run from a login session with a running systemd user manager")
+        raise RuntimeError("実行中の systemd ユーザマネージャがあるログインセッションから実行してください")
     systemctl("show-environment")
     unit_dir = Path(runtime) / "systemd" / "user"
     unit_dir.mkdir(parents=True, exist_ok=True)

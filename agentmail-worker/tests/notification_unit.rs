@@ -32,15 +32,15 @@ fn lists_mail(directive: &str) -> bool {
 fn notification_retries_after_mail_startup_failure() {
     assert!(
         !lists_mail("Requires"),
-        "a failed mail start must not cancel the notification start"
+        "メールの起動失敗時に通知の起動がキャンセルされてはなりません"
     );
     assert!(
         lists_mail("Wants"),
-        "each notification start must request a mail start"
+        "通知の起動ごとにメールの起動を要求しなければなりません"
     );
     assert!(
         lists_mail("After"),
-        "the readiness check must wait for the mail start job"
+        "準備状態の確認はメールの起動ジョブを待たなければなりません"
     );
     assert_eq!(
         values("Service", "ExecStartPre"),
@@ -53,6 +53,6 @@ fn notification_retries_after_mail_startup_failure() {
 fn stopping_mail_also_stops_notifications() {
     assert!(
         lists_mail("PartOf"),
-        "an explicit mail stop must stop notifications"
+        "明示的なメールの停止によって通知も停止しなければなりません"
     );
 }
