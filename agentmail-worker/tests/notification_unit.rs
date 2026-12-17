@@ -30,10 +30,12 @@ fn lists_mail(directive: &str) -> bool {
 
 #[test]
 fn notification_retries_after_mail_startup_failure() {
-    assert!(
-        !lists_mail("Requires"),
-        "メールの起動失敗時に通知の起動がキャンセルされてはなりません"
-    );
+    for directive in ["Requires", "BindsTo", "Requisite"] {
+        assert!(
+            !lists_mail(directive),
+            "{directive} must not turn a failed mail start into a dependency failure"
+        );
+    }
     assert!(
         lists_mail("Wants"),
         "通知の起動ごとにメールの起動を要求しなければなりません"
@@ -47,6 +49,11 @@ fn notification_retries_after_mail_startup_failure() {
         ["/usr/bin/systemctl --quiet is-active agentmail-mail.service"]
     );
     assert_eq!(values("Service", "Restart"), ["always"]);
+    assert_eq!(
+        values("Service", "RestartSec"),
+        ["5s"],
+        "rapid retries after mail startup failures can exhaust the systemd start limit"
+    );
 }
 
 #[test]
