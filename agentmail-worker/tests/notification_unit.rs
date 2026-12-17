@@ -33,7 +33,7 @@ fn notification_retries_after_mail_startup_failure() {
     for directive in ["Requires", "BindsTo", "Requisite"] {
         assert!(
             !lists_mail(directive),
-            "{directive} must not turn a failed mail start into a dependency failure"
+            "{directive} によってメールの起動失敗が依存関係の失敗になってはなりません"
         );
     }
     assert!(
@@ -52,7 +52,7 @@ fn notification_retries_after_mail_startup_failure() {
     assert_eq!(
         values("Service", "RestartSec"),
         ["5s"],
-        "rapid retries after mail startup failures can exhaust the systemd start limit"
+        "メールの起動失敗後の短い間隔での再試行は, systemd の起動回数制限に達する可能性があります"
     );
 }
 
