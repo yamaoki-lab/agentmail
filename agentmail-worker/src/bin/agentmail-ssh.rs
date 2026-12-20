@@ -33,7 +33,7 @@ struct Client {
     key: PathBuf,
     #[arg(long)]
     known_hosts: PathBuf,
-    /// Select an Antigravity conversation by UUID from outside the App.
+    /// App の外から UUID で Antigravity の会話を選択する.
     #[arg(long)]
     antigravity_conversation_id: Option<String>,
     #[command(subcommand)]
@@ -57,17 +57,17 @@ enum Request {
         scope: session::Binding,
         blob: String,
     },
-    /// Keep one local notification relay open for prepared Claude and Antigravity conversations.
+    /// 準備済みの Claude および Antigravity の会話向けに, ローカルの通知リレーを 1 つ開いたままにする.
     WatchNotifications {
         /// Also include legacy registrations from this Git working tree. Repeat as needed.
         #[arg(long)]
         #[serde(skip)]
         project: Vec<PathBuf>,
-        /// Pause notifications for the current conversation.
+        /// 現在の会話の通知を一時停止する.
         #[arg(long, conflicts_with_all = ["project", "resume"])]
         #[serde(skip)]
         pause: bool,
-        /// Enable notifications for the current conversation and refresh its grant.
+        /// 現在の会話の通知を有効にし, その許可を更新する.
         #[arg(long, conflicts_with = "project")]
         #[serde(skip)]
         resume: bool,
@@ -450,7 +450,7 @@ fn run() -> Result<Option<ExitStatus>, Box<dyn std::error::Error>> {
     };
     let scope = if watch_projects.is_some() {
         if client.antigravity_conversation_id.is_some() {
-            return Err(invalid("start the shared watch without a conversation ID").into());
+            return Err(invalid("会話 ID を指定せずに共有の監視を開始してください").into());
         }
         None
     } else {

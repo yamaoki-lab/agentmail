@@ -63,7 +63,7 @@ fn conversation(antigravity: Option<&str>) -> io::Result<Option<(String, String)
             .is_some_and(|id| id.eq_ignore_ascii_case(explicit))
         {
             return Err(invalid(
-                "explicit Antigravity ID does not match this conversation",
+                "明示的に指定された Antigravity の ID がこの会話と一致しません",
             ));
         }
     }
@@ -83,7 +83,7 @@ fn conversation(antigravity: Option<&str>) -> io::Result<Option<(String, String)
         return Ok(None);
     };
     if conversations.next().is_some() {
-        return Err(invalid("more than one conversation ID is set"));
+        return Err(invalid("複数の会話 ID が設定されています"));
     }
     let uuid = uuid
         .to_str()
@@ -275,7 +275,9 @@ pub(super) fn watch_scopes(
         }
     }
     if scopes.len() > 16 {
-        return Err(invalid("watch supports up to 16 unpaused conversations"));
+        return Err(invalid(
+            "監視は一時停止していない会話を最大 16 件までサポートしています",
+        ));
     }
     Ok(scopes)
 }
@@ -318,8 +320,9 @@ pub(super) fn notification_snapshot(args: Vec<String>) -> io::Result<()> {
 }
 
 fn prepare_scope(identity: &str, antigravity: Option<&str>) -> io::Result<Scope> {
-    let (tool, uuid) = conversation(antigravity)?
-        .ok_or_else(|| invalid("set a supported conversation ID before preparing a session"))?;
+    let (tool, uuid) = conversation(antigravity)?.ok_or_else(|| {
+        invalid("セッションを準備する前に, サポートされている会話 ID を設定してください")
+    })?;
     let name = format!("{tool}-{uuid}");
     let directory = data_dir()?.join("sessions");
     let path = directory.join(&name);

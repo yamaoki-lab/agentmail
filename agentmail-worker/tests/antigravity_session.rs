@@ -84,7 +84,7 @@ fn scopes_from_one_project_use_separate_keys_across_working_directories() {
     for (uuid, other_id, expected) in [
         ("invalid", None, "invalid conversation UUID"),
         ("", None, "invalid conversation UUID"),
-        (FIRST, Some(SECOND), "more than one conversation ID"),
+        (FIRST, Some(SECOND), "複数の会話 ID"),
         (
             "33333333-3333-3333-3333-333333333333",
             None,
@@ -112,7 +112,7 @@ fn scopes_from_one_project_use_separate_keys_across_working_directories() {
         .unwrap();
     assert!(!output.status.success(), "{output:?}");
     assert!(output.stdout.is_empty(), "{output:?}");
-    assert!(String::from_utf8_lossy(&output.stderr).contains("does not match"));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("一致しません"));
 
     for output in [
         client(home, &home.join("repo-a"))

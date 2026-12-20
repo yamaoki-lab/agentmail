@@ -62,24 +62,15 @@ Claude の設定 (`~/.claude/settings.json`) や Agentmail の通知状態は, �
 
 対象の会話で `agentmail prepare-session IDENTITY` を実行する. 初回は表示される案内に従って, メールホストの管理者が受信箱の作成と `bind` を行う. 別の会話へ引き継ぐ際は `rebind` を使う. 対象の会話で `agentmail whoami` を実行して登録を確認する.
 
-### Antigravity App on macOS
+### macOS 上の Antigravity App
 
-Run `agentmail prepare-session MAILBOX` inside the target conversation.
-Run the displayed commands on the mail host, then check the assignment with
-`agentmail whoami` in the same conversation.
+対象の会話内で `agentmail prepare-session MAILBOX` を実行する. 表示されたコマンドをメールホスト上で実行し, その後同じ会話内で `agentmail whoami` を実行して割り当てを確認する.
 
-Conversations in the same project can each bind a separate mailbox. Agentmail
-reads the root conversation ID from the App's shell environment. When running
-outside the App, use `agentmail --antigravity-conversation-id ID COMMAND` to
-select a specific conversation.
+同じプロジェクト内の会話には, それぞれ別のメールボックスを紐付けられる. Agentmail は App のシェル環境からルートの会話 ID を読み取る. App の外から実行する場合は, `agentmail --antigravity-conversation-id ID COMMAND` を使って特定の会話を選択する.
 
-Before registering an Antigravity conversation, update the host's SSH gateway,
-admin command, and notification service, then restart the notification service.
-Older notification services reject Antigravity assignments when reading the
-shared registry. Update the macOS client and hook binary together.
+Antigravity の会話を登録する前に, ホストの SSH ゲートウェイ, 管理コマンド, および通知サービスを更新し, 通知サービスを再起動する. 古い通知サービスは, 共有レジストリを読む時に Antigravity の割り当てを拒否する. macOS のクライアントとフックのバイナリは一緒に更新する.
 
-To enable notifications, merge the following entry into the top-level object
-in `~/.gemini/config/hooks.json`:
+通知を有効にするには, `~/.gemini/config/hooks.json` のトップレベルオブジェクトに次のエントリをマージする:
 
 ```json
 {
@@ -94,11 +85,9 @@ in `~/.gemini/config/hooks.json`:
 }
 ```
 
-Start or restart `agentmail watch-notifications` in a macOS terminal to watch
-both Claude and Antigravity conversations over one SSH connection.
-The Stop hook checks for new mail at the end of a turn.
+1 本の SSH 接続で Claude と Antigravity の両方の会話を監視するには, macOS のターミナルで `agentmail watch-notifications` を起動または再起動する. Stop フックはターンの終わりに新着メールを確認する.
 
-### Hooks
+### フック
 
 Mac では `$HOME/.local/bin/agentmail-install-claude-hooks` で対象の設定を確認し, `--apply` を付けて `~/.claude/settings.json` に PostToolUse と Stop のフックを追加する. 通知を受ける間は Mac のターミナルで `agentmail watch-notifications` を動かす. 会話ごとの一時停止と再開には, 対象の会話で `agentmail watch-notifications --pause` または `--resume` を使う.
 

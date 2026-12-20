@@ -37,7 +37,7 @@ fn relay_directory() -> io::Result<PathBuf> {
 }
 
 fn pause_file(directory: &Path, tool: &str, uuid: &str) -> PathBuf {
-    // Keep existing Claude markers valid.
+    // 既存の Claude のマーカーを有効なままにする.
     if tool == "claude" {
         directory.join(format!("paused-{uuid}"))
     } else {
@@ -49,7 +49,7 @@ pub(super) fn set_paused(paused: bool, antigravity: Option<&str>) -> io::Result<
     let scope = session::configured(antigravity)?
         .filter(|scope| supports_notification_watch(&scope.binding.tool))
         .ok_or_else(|| {
-            invalid("run this with a registered Claude or Antigravity conversation ID")
+            invalid("登録済みの Claude または Antigravity の会話 ID を指定して実行してください")
         })?;
     let directory = relay_directory()?;
     DirBuilder::new()

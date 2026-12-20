@@ -198,7 +198,7 @@ fn antigravity_stop_notifies_only_the_registered_root_and_only_once() {
     let response: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(response["decision"], "continue");
     let reason = response["reason"].as_str().unwrap();
-    assert!(reason.contains("agentmail\" inbox --unread"));
+    assert!(reason.contains("agentmail inbox --unread"));
     assert!(!reason.contains("BODY_MUST_NOT_APPEAR"));
     let metadata: Value = serde_json::from_str(reason.lines().last().unwrap()).unwrap();
     assert_eq!(
