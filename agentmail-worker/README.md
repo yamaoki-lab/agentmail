@@ -62,6 +62,44 @@ Claude の設定 (`~/.claude/settings.json`) や Agentmail の通知状態は, �
 
 対象の会話で `agentmail prepare-session IDENTITY` を実行する. 初回は表示される案内に従って, メールホストの管理者が受信箱の作成と `bind` を行う. 別の会話へ引き継ぐ際は `rebind` を使う. 対象の会話で `agentmail whoami` を実行して登録を確認する.
 
+### Antigravity App on macOS
+
+Run `agentmail prepare-session MAILBOX` inside the target conversation.
+Run the displayed commands on the mail host, then check the assignment with
+`agentmail whoami` in the same conversation.
+
+Conversations in the same project can each bind a separate mailbox. Agentmail
+reads the root conversation ID from the App's shell environment. When running
+outside the App, use `agentmail --antigravity-conversation-id ID COMMAND` to
+select a specific conversation.
+
+Before registering an Antigravity conversation, update the host's SSH gateway,
+admin command, and notification service, then restart the notification service.
+Older notification services reject Antigravity assignments when reading the
+shared registry. Update the macOS client and hook binary together.
+
+To enable notifications, merge the following entry into the top-level object
+in `~/.gemini/config/hooks.json`:
+
+```json
+{
+  "agentmail": {
+    "Stop": [
+      {
+        "command": "\"$HOME/.local/lib/agentmail/agentmail-hook\" --stop --antigravity-registered \"$HOME/.local/lib/agentmail/agentmail-ssh\" \"$HOME/.local/share/agentmail/notification-state\"",
+        "timeout": 5
+      }
+    ]
+  }
+}
+```
+
+Start or restart `agentmail watch-notifications` in a macOS terminal to watch
+both Claude and Antigravity conversations over one SSH connection.
+The Stop hook checks for new mail at the end of a turn.
+
+### Hooks
+
 Mac では `$HOME/.local/bin/agentmail-install-claude-hooks` で対象の設定を確認し, `--apply` を付けて `~/.claude/settings.json` に PostToolUse と Stop のフックを追加する. 通知を受ける間は Mac のターミナルで `agentmail watch-notifications` を動かす. 会話ごとの一時停止と再開には, 対象の会話で `agentmail watch-notifications --pause` または `--resume` を使う.
 
 Codex では `~/.codex/hooks.json` の PostToolUse と Stop に, 次のコマンドをそれぞれ登録する. 実際に設定する際はパスを絶対パスに置き換え, Codex からフックを承認する.

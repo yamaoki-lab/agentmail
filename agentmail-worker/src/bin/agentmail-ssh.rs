@@ -33,6 +33,9 @@ struct Client {
     key: PathBuf,
     #[arg(long)]
     known_hosts: PathBuf,
+    /// Select an Antigravity conversation by UUID from outside the App.
+    #[arg(long)]
+    antigravity_conversation_id: Option<String>,
     #[command(subcommand)]
     request: Request,
 }
@@ -54,17 +57,17 @@ enum Request {
         scope: session::Binding,
         blob: String,
     },
-    /// Keep one local notification relay open for prepared Claude conversations.
+    /// Keep one local notification relay open for prepared Claude and Antigravity conversations.
     WatchNotifications {
         /// Also include legacy registrations from this Git working tree. Repeat as needed.
         #[arg(long)]
         #[serde(skip)]
         project: Vec<PathBuf>,
-        /// Pause notifications for the current Claude conversation.
+        /// Pause notifications for the current conversation.
         #[arg(long, conflicts_with_all = ["project", "resume"])]
         #[serde(skip)]
         pause: bool,
-        /// Enable notifications for the current Claude conversation and refresh its grant.
+        /// Enable notifications for the current conversation and refresh its grant.
         #[arg(long, conflicts_with = "project")]
         #[serde(skip)]
         resume: bool,
@@ -439,16 +442,19 @@ fn run() -> Result<Option<ExitStatus>, Box<dyn std::error::Error>> {
     }
     let watch_projects = match &client.request {
         Request::WatchNotifications { pause, resume, .. } if *pause || *resume => {
-            notify::set_paused(*pause)?;
+            notify::set_paused(*pause, client.antigravity_conversation_id.as_deref())?;
             return Ok(None);
         }
         Request::WatchNotifications { project, .. } => Some(project.clone()),
         _ => None,
     };
     let scope = if watch_projects.is_some() {
+        if client.antigravity_conversation_id.is_some() {
+            return Err(invalid("start the shared watch without a conversation ID").into());
+        }
         None
     } else {
-        session::configured()?
+        session::configured(client.antigravity_conversation_id.as_deref())?
     };
     let payload = prepare_upload(&mut client.request)?;
     let mut ssh = client.ssh(

@@ -1,5 +1,7 @@
 use super::{decode, encode, invalid, mail, Client, Request, PREFIX, SESSION_PREFIX};
-use agentmail_worker::{valid_uuid, DATA_DIRECTORY};
+use agentmail_worker::{
+    supports_notification_watch, valid_session_tool, valid_uuid, DATA_DIRECTORY,
+};
 use serde::{Deserialize, Serialize};
 use std::env;
 use std::fs;
@@ -52,18 +54,41 @@ fn valid_blob(value: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'/'))
 }
 
-fn conversation() -> io::Result<Option<(String, String)>> {
-    let codex = env::var("CODEX_THREAD_ID").ok().filter(|id| !id.is_empty());
-    let claude = env::var("CLAUDE_CODE_SESSION_ID")
-        .ok()
-        .filter(|id| !id.is_empty());
-    let (tool, uuid) = match (codex, claude) {
-        (Some(id), None) => ("codex", id),
-        (None, Some(id)) => ("claude", id),
-        (None, None) => return Ok(None),
-        (Some(_), Some(_)) => return Err(invalid("both Codex and Claude session IDs are set")),
+fn conversation(antigravity: Option<&str>) -> io::Result<Option<(String, String)>> {
+    let discovered_antigravity = env::var_os("ANTIGRAVITY_ROOT_CONVERSATION_ID")
+        .or_else(|| env::var_os("ANTIGRAVITY_CONVERSATION_ID"));
+    if let (Some(explicit), Some(discovered)) = (antigravity, &discovered_antigravity) {
+        if !discovered
+            .to_str()
+            .is_some_and(|id| id.eq_ignore_ascii_case(explicit))
+        {
+            return Err(invalid(
+                "explicit Antigravity ID does not match this conversation",
+            ));
+        }
+    }
+    let antigravity = discovered_antigravity.or_else(|| antigravity.map(Into::into));
+    let mut conversations = [
+        ("codex", "CODEX_THREAD_ID"),
+        ("claude", "CLAUDE_CODE_SESSION_ID"),
+    ]
+    .into_iter()
+    .filter_map(|(tool, variable)| {
+        env::var_os(variable)
+            .filter(|id| !id.is_empty())
+            .map(|id| (tool, id))
+    })
+    .chain(antigravity.map(|id| ("antigravity", id)));
+    let Some((tool, uuid)) = conversations.next() else {
+        return Ok(None);
     };
-    let uuid = uuid.to_ascii_lowercase();
+    if conversations.next().is_some() {
+        return Err(invalid("more than one conversation ID is set"));
+    }
+    let uuid = uuid
+        .to_str()
+        .ok_or_else(|| invalid("invalid conversation UUID"))?
+        .to_ascii_lowercase();
     if !valid_uuid(&uuid) {
         return Err(invalid("invalid conversation UUID"));
     }
@@ -120,9 +145,10 @@ fn legacy_identity(root: &Path, name: &str) -> io::Result<Option<String>> {
     Ok(Some(identity))
 }
 
-fn configured_identity(directory: &Path, name: &str) -> io::Result<Option<String>> {
-    if let Some(identity) = read_identity(&directory.join(name))? {
-        return Ok(Some(identity));
+fn configured_identity(directory: &Path, tool: &str, name: &str) -> io::Result<Option<String>> {
+    let identity = read_identity(&directory.join(name))?;
+    if identity.is_some() || tool == "antigravity" {
+        return Ok(identity);
     }
     match repo_root(Path::new("."))? {
         Some(root) => legacy_identity(&root, name),
@@ -156,8 +182,8 @@ fn scope(identity: String, tool: String, uuid: String) -> io::Result<Scope> {
     })
 }
 
-pub(super) fn configured() -> io::Result<Option<Scope>> {
-    let Some((tool, uuid)) = conversation()? else {
+pub(super) fn configured(antigravity: Option<&str>) -> io::Result<Option<Scope>> {
+    let Some((tool, uuid)) = conversation(antigravity)? else {
         return Ok(None);
     };
     configured_for(&tool, &uuid)?
@@ -167,11 +193,11 @@ pub(super) fn configured() -> io::Result<Option<Scope>> {
 
 pub(super) fn configured_for(tool: &str, uuid: &str) -> io::Result<Option<Scope>> {
     let uuid = uuid.to_ascii_lowercase();
-    if !matches!(tool, "codex" | "claude") || !valid_uuid(&uuid) {
+    if !valid_session_tool(tool) || !valid_uuid(&uuid) {
         return Err(invalid("invalid notification conversation"));
     }
     let name = format!("{tool}-{uuid}");
-    let Some(identity) = configured_identity(&data_dir()?.join("sessions"), &name)? else {
+    let Some(identity) = configured_identity(&data_dir()?.join("sessions"), tool, &name)? else {
         return Ok(None);
     };
     let scope = scope(identity, tool.to_owned(), uuid)?;
@@ -183,7 +209,7 @@ pub(super) fn configured_for(tool: &str, uuid: &str) -> io::Result<Option<Scope>
     Ok(Some(scope))
 }
 
-fn claude_registrations(directory: &Path) -> io::Result<Vec<String>> {
+fn registration_ids(directory: &Path, prefix: &str) -> io::Result<Vec<String>> {
     let entries = match fs::read_dir(directory) {
         Ok(entries) => entries,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
@@ -194,7 +220,7 @@ fn claude_registrations(directory: &Path) -> io::Result<Vec<String>> {
         if let Some(uuid) = entry?
             .file_name()
             .to_str()
-            .and_then(|name| name.strip_prefix("claude-"))
+            .and_then(|name| name.strip_prefix(prefix))
             .filter(|uuid| valid_uuid(uuid))
         {
             uuids.push(uuid.to_owned());
@@ -205,21 +231,24 @@ fn claude_registrations(directory: &Path) -> io::Result<Vec<String>> {
 
 pub(super) fn watch_scopes(
     projects: &[PathBuf],
-    is_paused: impl Fn(&str) -> io::Result<bool>,
+    is_paused: impl Fn(&str, &str) -> io::Result<bool>,
 ) -> io::Result<Vec<Scope>> {
     let directory = data_dir()?.join("sessions");
     let mut registrations = std::collections::BTreeMap::new();
-    for uuid in claude_registrations(&directory)? {
-        if let Some(identity) = read_identity(&directory.join(format!("claude-{uuid}")))? {
-            registrations.insert(uuid, identity);
+    for tool in ["claude", "antigravity"] {
+        let prefix = format!("{tool}-");
+        for uuid in registration_ids(&directory, &prefix)? {
+            if let Some(identity) = read_identity(&directory.join(format!("{prefix}{uuid}")))? {
+                registrations.insert((tool, uuid), identity);
+            }
         }
     }
     for project in projects {
         let root = repo_root(project)?
             .ok_or_else(|| invalid("legacy notification project must be a Git working tree"))?;
-        for uuid in claude_registrations(&root.join(LEGACY_SESSIONS))? {
+        for uuid in registration_ids(&root.join(LEGACY_SESSIONS), "claude-")? {
             if let Some(identity) = legacy_identity(&root, &format!("claude-{uuid}"))? {
-                match registrations.entry(uuid) {
+                match registrations.entry(("claude", uuid)) {
                     std::collections::btree_map::Entry::Vacant(entry) => {
                         entry.insert(identity);
                     }
@@ -236,19 +265,17 @@ pub(super) fn watch_scopes(
         }
     }
     let mut scopes = Vec::new();
-    for (uuid, identity) in registrations {
-        if is_paused(&uuid)? {
+    for ((tool, uuid), identity) in registrations {
+        if is_paused(tool, &uuid)? {
             continue;
         }
-        let scope = scope(identity, "claude".to_owned(), uuid)?;
+        let scope = scope(identity, tool.to_owned(), uuid)?;
         if scope.key.try_exists()? {
             scopes.push(scope);
         }
     }
     if scopes.len() > 16 {
-        return Err(invalid(
-            "watch supports up to 16 unpaused Claude conversations",
-        ));
+        return Err(invalid("watch supports up to 16 unpaused conversations"));
     }
     Ok(scopes)
 }
@@ -290,14 +317,14 @@ pub(super) fn notification_snapshot(args: Vec<String>) -> io::Result<()> {
     Ok(())
 }
 
-fn prepare_scope(identity: &str) -> io::Result<Scope> {
-    let (tool, uuid) =
-        conversation()?.ok_or_else(|| invalid("run agentmail from the Codex or Claude session"))?;
+fn prepare_scope(identity: &str, antigravity: Option<&str>) -> io::Result<Scope> {
+    let (tool, uuid) = conversation(antigravity)?
+        .ok_or_else(|| invalid("set a supported conversation ID before preparing a session"))?;
     let name = format!("{tool}-{uuid}");
     let directory = data_dir()?.join("sessions");
     let path = directory.join(&name);
+    let current = configured_identity(&directory, &tool, &name)?;
     let scope = scope(identity.to_owned(), tool, uuid)?;
-    let current = configured_identity(&directory, &name)?;
     if current
         .as_deref()
         .is_some_and(|current| current != identity)
@@ -381,7 +408,7 @@ enum RegistrationStatus {
 }
 
 pub(super) fn prepare(client: &Client, identity: &str, offline: bool) -> io::Result<()> {
-    let scope = prepare_scope(identity).inspect_err(|error| {
+    let scope = prepare_scope(identity, client.antigravity_conversation_id.as_deref()).inspect_err(|error| {
         if error.kind() == io::ErrorKind::PermissionDenied || error.raw_os_error() == Some(libc::EROFS) {
             eprintln!("ローカルに会話登録を書き込めません. サンドボックス内なら承認を得て prepare-session を再試行してください.");
         }
@@ -430,7 +457,7 @@ pub(super) fn prepare(client: &Client, identity: &str, offline: bool) -> io::Res
             scope.print_bind(&blob);
         }
         RegistrationStatus::Assigned { old_tool, old_uuid } => {
-            if !matches!(old_tool.as_str(), "codex" | "claude") || !valid_uuid(&old_uuid) {
+            if !valid_session_tool(&old_tool) || !valid_uuid(&old_uuid) {
                 return Err(invalid("invalid current mailbox assignment"));
             }
             let Binding {
@@ -499,7 +526,7 @@ impl Scope {
 
     fn print_notification_help(&self) {
         match self.binding.tool.as_str() {
-            "claude" if cfg!(target_os = "macos") => {
+            tool if cfg!(target_os = "macos") && supports_notification_watch(tool) => {
                 println!(concat!(
                     "Mac の通知監視を始める場合は, Mac の通常のターミナルで ",
                     "agentmail watch-notifications を実行してください. ",
@@ -532,7 +559,7 @@ impl Scope {
 
 pub(super) fn serve_status(scope: Binding, blob: &str) -> io::Result<ExitStatus> {
     if !valid_identity(&scope.identity)
-        || !matches!(scope.tool.as_str(), "codex" | "claude")
+        || !valid_session_tool(&scope.tool)
         || !valid_uuid(&scope.uuid)
         || !valid_blob(blob)
     {
@@ -549,7 +576,7 @@ pub(super) fn serve(args: Vec<String>) -> Result<Option<ExitStatus>, Box<dyn std
         return Err(invalid("invalid forced session command").into());
     };
     if !valid_identity(identity)
-        || !matches!(tool.as_str(), "codex" | "claude")
+        || !valid_session_tool(tool)
         || !valid_uuid(uuid)
         || !valid_blob(blob)
     {

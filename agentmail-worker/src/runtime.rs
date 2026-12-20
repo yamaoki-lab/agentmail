@@ -1,4 +1,4 @@
-use crate::{imap::invalid, valid_uuid};
+use crate::{imap::invalid, valid_session_tool, valid_uuid};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::ffi::{CStr, CString};
@@ -169,7 +169,7 @@ pub struct Scope {
 impl Scope {
     pub fn valid(&self) -> bool {
         valid_identity(&self.identity)
-            && matches!(self.tool.as_str(), "codex" | "claude")
+            && valid_session_tool(&self.tool)
             && valid_uuid(&self.uuid)
     }
 }

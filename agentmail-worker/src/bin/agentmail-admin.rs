@@ -2,7 +2,7 @@ use agentmail_worker::imap::invalid;
 use agentmail_worker::runtime::{
     atomic_write, registrations, unix_lock, valid_blob, Assignment, Scope,
 };
-use agentmail_worker::valid_uuid;
+use agentmail_worker::{valid_session_tool, valid_uuid};
 use clap::{Parser, Subcommand};
 use serde_json::json;
 use std::env;
@@ -141,7 +141,7 @@ fn execute(
             uuid,
             blob,
         } => {
-            if !matches!(old_tool.as_str(), "codex" | "claude") || !valid_uuid(&old_uuid) {
+            if !valid_session_tool(&old_tool) || !valid_uuid(&old_uuid) {
                 return Err(invalid("invalid previous conversation").into());
             }
             (
@@ -308,6 +308,26 @@ mod tests {
         assert_eq!(assignment.scope.tool, "claude");
         assert_eq!(assignment.scope.uuid, claude);
         assert_eq!(assignment.blob, new_key);
+        let antigravity = "33333333-3333-3333-3333-333333333333";
+        execute(
+            Operation::Rebind {
+                name: "lan-check".into(),
+                old_tool: "claude".into(),
+                old_uuid: claude.into(),
+                tool: "antigravity".into(),
+                uuid: antigravity.into(),
+                blob: format!("AAAAC3NzaC1lZDI1NTE5AAAAI{}", "C".repeat(43)),
+            },
+            home,
+            &gateway,
+            exists,
+        )
+        .unwrap();
+        let updated = fs::read_to_string(&keys).unwrap();
+        let entries = registrations(&updated.lines().collect::<Vec<_>>(), &gateway).unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries["lan-check"].1.scope.tool, "antigravity");
+        assert_eq!(entries["lan-check"].1.scope.uuid, antigravity);
         assert_eq!(fs::metadata(&keys).unwrap().mode() & 0o777, 0o600);
     }
 }
