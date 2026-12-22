@@ -1,6 +1,6 @@
 //! One SSH stream for the Mac and one local cache keyed by conversation.
 use super::{invalid, session};
-use agentmail_worker::Snapshot;
+use agentmail_worker::{supports_notification_watch, Snapshot};
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::env;
@@ -36,20 +36,27 @@ fn relay_directory() -> io::Result<PathBuf> {
     Ok(PathBuf::from(home).join(".local/share/agentmail/watch"))
 }
 
-fn pause_file(directory: &Path, uuid: &str) -> PathBuf {
-    directory.join(format!("paused-{uuid}"))
+fn pause_file(directory: &Path, tool: &str, uuid: &str) -> PathBuf {
+    // 既存の Claude のマーカーを有効なままにする.
+    if tool == "claude" {
+        directory.join(format!("paused-{uuid}"))
+    } else {
+        directory.join(format!("paused-{tool}-{uuid}"))
+    }
 }
 
-pub(super) fn set_paused(paused: bool) -> io::Result<()> {
-    let scope = session::configured()?
-        .filter(|scope| scope.binding.tool == "claude")
-        .ok_or_else(|| invalid("run this in a registered Claude conversation"))?;
+pub(super) fn set_paused(paused: bool, antigravity: Option<&str>) -> io::Result<()> {
+    let scope = session::configured(antigravity)?
+        .filter(|scope| supports_notification_watch(&scope.binding.tool))
+        .ok_or_else(|| {
+            invalid("登録済みの Claude または Antigravity の会話 ID を指定して実行してください")
+        })?;
     let directory = relay_directory()?;
     DirBuilder::new()
         .mode(0o700)
         .recursive(true)
         .create(&directory)?;
-    let marker = pause_file(&directory, &scope.binding.uuid);
+    let marker = pause_file(&directory, &scope.binding.tool, &scope.binding.uuid);
     if paused {
         OpenOptions::new()
             .write(true)
@@ -94,8 +101,9 @@ impl Selection {
             Err(error) if error.kind() == io::ErrorKind::NotFound => None,
             Err(error) => return Err(error),
         };
-        let scopes =
-            session::watch_scopes(projects, |uuid| pause_file(&directory, uuid).try_exists())?;
+        let scopes = session::watch_scopes(projects, |tool, uuid| {
+            pause_file(&directory, tool, uuid).try_exists()
+        })?;
         Ok(Self { scopes, refresh })
     }
 }
@@ -349,7 +357,7 @@ pub(super) fn local_snapshot(args: Vec<String>) -> io::Result<()> {
         return Ok(());
     };
     let directory = relay_directory()?;
-    if pause_file(&directory, &scope.binding.uuid).try_exists()? {
+    if pause_file(&directory, &scope.binding.tool, &scope.binding.uuid).try_exists()? {
         return Ok(());
     }
     match env::set_current_dir(directory) {

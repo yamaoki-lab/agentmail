@@ -6,6 +6,14 @@ use serde::{Deserialize, Serialize};
 
 pub const DATA_DIRECTORY: &str = ".local/share/agentmail";
 
+pub fn valid_session_tool(value: &str) -> bool {
+    matches!(value, "codex" | "claude" | "antigravity")
+}
+
+pub fn supports_notification_watch(tool: &str) -> bool {
+    matches!(tool, "claude" | "antigravity")
+}
+
 pub fn valid_uuid(value: &str) -> bool {
     value.len() == 36
         && value.bytes().enumerate().all(|(index, byte)| match index {

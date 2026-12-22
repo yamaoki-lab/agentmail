@@ -16,8 +16,8 @@ struct Fixture {
 
 impl Fixture {
     fn new(script: &str) -> Self {
-        let directory = TemporaryDirectory::new(&std::env::temp_dir(), "agentmail-hook-test.")
-            .unwrap();
+        let directory =
+            TemporaryDirectory::new(&std::env::temp_dir(), "agentmail-hook-test.").unwrap();
         let home = directory.path();
         let sessions = home.join(DATA_DIRECTORY).join("sessions");
         fs::create_dir_all(&sessions).unwrap();
@@ -36,6 +36,15 @@ impl Fixture {
     }
 
     fn hook(&self, mode: &str, stop: bool, active: bool, uuid: &str) -> Output {
+        let payload = json!({
+            "session_id": uuid,
+            "cwd": self.home(),
+            "stop_hook_active": active,
+        });
+        self.invoke(mode, stop, payload)
+    }
+
+    fn invoke(&self, mode: &str, stop: bool, payload: Value) -> Output {
         let mut command = Command::new(env!("CARGO_BIN_EXE_agentmail-hook"));
         if stop {
             command.arg("--stop");
@@ -50,11 +59,6 @@ impl Fixture {
             .stderr(Stdio::piped())
             .spawn()
             .unwrap();
-        let payload = json!({
-            "session_id": uuid,
-            "cwd": self.home(),
-            "stop_hook_active": active,
-        });
         write!(child.stdin.take().unwrap(), "{payload}").unwrap();
         child.wait_with_output().unwrap()
     }
@@ -131,6 +135,78 @@ fn claude_hook_emits_only_metadata_and_shares_stop_state() {
     let notification: Value = serde_json::from_slice(&output.stdout).unwrap();
     let hook = &notification["hookSpecificOutput"];
     assert_eq!(hook["hookEventName"], "PostToolUse");
-    assert!(hook["additionalContext"].as_str().unwrap().ends_with(&metadata.to_string()));
+    assert!(hook["additionalContext"]
+        .as_str()
+        .unwrap()
+        .ends_with(&metadata.to_string()));
     assert_silent(fixture.hook("--claude-registered", true, false, UUID));
+}
+
+#[test]
+fn antigravity_stop_notifies_only_the_registered_root_and_only_once() {
+    let fixture = Fixture::new("exit 99");
+    let snapshot = json!({
+        "identity": "antigravity@agentmail.test",
+        "uid_validity": 1,
+        "unread_count": 1,
+        "messages": [{
+            "uid": 8,
+            "sender": "sender@agentmail.test",
+            "subject": "日本語の件名",
+            "body": "BODY_MUST_NOT_APPEAR",
+        }],
+    });
+    fs::write(
+        &fixture.client,
+        format!(
+            "#!/bin/sh\ntest \"$1\" = --local-notifications && test \"$2\" = antigravity && test \"$3\" = {UUID} || exit 99\n: > \"$HOME/called\"\nprintf '%s' '{snapshot}'\n"
+        ),
+    )
+    .unwrap();
+    let run = |conversation, root, active| {
+        fixture.invoke(
+            "--antigravity-registered",
+            true,
+            json!({
+                "hookEventName": "Stop",
+                "conversationId": conversation,
+                "rootConversationId": root,
+                "continuationActive": active,
+            }),
+        )
+    };
+    assert_silent(run(UUID, UUID, false));
+    let called = fixture.home().join("called");
+    assert!(!called.exists());
+    fs::write(
+        fixture
+            .home()
+            .join(DATA_DIRECTORY)
+            .join("sessions")
+            .join(format!("antigravity-{UUID}")),
+        "antigravity\n",
+    )
+    .unwrap();
+    assert_silent(run(OTHER_UUID, OTHER_UUID, false));
+    assert_silent(run(OTHER_UUID, UUID, false));
+    assert_silent(run(UUID, UUID, true));
+    assert!(!called.exists());
+
+    let output = run(UUID, UUID, false);
+    assert!(output.status.success(), "{output:?}");
+    assert!(output.stderr.is_empty(), "{output:?}");
+    let response: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(response["decision"], "continue");
+    let reason = response["reason"].as_str().unwrap();
+    assert!(reason.contains("agentmail inbox --unread"));
+    assert!(!reason.contains("BODY_MUST_NOT_APPEAR"));
+    let metadata: Value = serde_json::from_str(reason.lines().last().unwrap()).unwrap();
+    assert_eq!(
+        metadata,
+        json!({
+            "unread_count": 1,
+            "new_messages": [{"sender": "sender@agentmail.test", "subject": "日本語の件名"}],
+        })
+    );
+    assert_silent(run(UUID, UUID, false));
 }

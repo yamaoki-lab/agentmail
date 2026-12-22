@@ -62,6 +62,33 @@ Claude の設定 (`~/.claude/settings.json`) や Agentmail の通知状態は, �
 
 対象の会話で `agentmail prepare-session IDENTITY` を実行する. 初回は表示される案内に従って, メールホストの管理者が受信箱の作成と `bind` を行う. 別の会話へ引き継ぐ際は `rebind` を使う. 対象の会話で `agentmail whoami` を実行して登録を確認する.
 
+### macOS 上の Antigravity App
+
+対象の会話内で `agentmail prepare-session MAILBOX` を実行する. 表示されたコマンドをメールホスト上で実行し, その後同じ会話内で `agentmail whoami` を実行して割り当てを確認する.
+
+同じプロジェクト内の会話には, それぞれ別のメールボックスを紐付けられる. Agentmail は App のシェル環境からルートの会話 ID を読み取る. App の外から実行する場合は, `agentmail --antigravity-conversation-id ID COMMAND` を使って特定の会話を選択する.
+
+Antigravity の会話を登録する前に, ホストの SSH ゲートウェイ, 管理コマンド, および通知サービスを更新し, 通知サービスを再起動する. 古い通知サービスは, 共有レジストリを読む時に Antigravity の割り当てを拒否する. macOS のクライアントとフックのバイナリは一緒に更新する.
+
+通知を有効にするには, `~/.gemini/config/hooks.json` のトップレベルオブジェクトに次のエントリをマージする:
+
+```json
+{
+  "agentmail": {
+    "Stop": [
+      {
+        "command": "\"$HOME/.local/lib/agentmail/agentmail-hook\" --stop --antigravity-registered \"$HOME/.local/lib/agentmail/agentmail-ssh\" \"$HOME/.local/share/agentmail/notification-state\"",
+        "timeout": 5
+      }
+    ]
+  }
+}
+```
+
+1 本の SSH 接続で Claude と Antigravity の両方の会話を監視するには, macOS のターミナルで `agentmail watch-notifications` を起動または再起動する. Stop フックはターンの終わりに新着メールを確認する.
+
+### フック
+
 Mac では `$HOME/.local/bin/agentmail-install-claude-hooks` で対象の設定を確認し, `--apply` を付けて `~/.claude/settings.json` に PostToolUse と Stop のフックを追加する. 通知を受ける間は Mac のターミナルで `agentmail watch-notifications` を動かす. 会話ごとの一時停止と再開には, 対象の会話で `agentmail watch-notifications --pause` または `--resume` を使う.
 
 Codex では `~/.codex/hooks.json` の PostToolUse と Stop に, 次のコマンドをそれぞれ登録する. 実際に設定する際はパスを絶対パスに置き換え, Codex からフックを承認する.

@@ -1,5 +1,6 @@
 use agentmail_worker::imap::invalid;
 use agentmail_worker::runtime::{random_hex, registrations, Assignment, Scope};
+use agentmail_worker::supports_notification_watch;
 use agentmail_worker::Snapshot;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -249,12 +250,18 @@ pub(super) fn stream(mut socket: UnixStream, cache: &Cache, registry: &Registry)
     let entries = registrations(&contents.lines().collect::<Vec<_>>(), &registry.gateway)?;
     let mut grants = BTreeMap::new();
     for proof in proofs {
-        if grants.contains_key(&format!("{}@agentmail.test", proof.scope.identity)) {
+        if !supports_notification_watch(&proof.scope.tool)
+            || grants.contains_key(&format!("{}@agentmail.test", proof.scope.identity))
+        {
             continue;
         }
-        if let Some(assignment) =
-            grant(&proof, &entries, &challenge, "claude", "agentmail-watch-v1")?
-        {
+        if let Some(assignment) = grant(
+            &proof,
+            &entries,
+            &challenge,
+            &proof.scope.tool,
+            "agentmail-watch-v1",
+        )? {
             grants.insert(
                 format!("{}@agentmail.test", assignment.scope.identity),
                 assignment,
@@ -400,29 +407,36 @@ mod tests {
                 assert_eq!(returned.as_ref(), succeeds.then_some(&snapshot));
             });
         }
-        scope.tool = "claude".into();
-        set(&scope);
-        let (mut client, server) = UnixStream::pair().unwrap();
-        client
-            .set_read_timeout(Some(Duration::from_secs(6)))
-            .unwrap();
-        thread::scope(|thread| {
-            thread.spawn(|| stream(server, &cache, &registry).unwrap());
-            let signature = signed(&mut client, &key, "agentmail-watch-v1");
-            serde_json::to_writer(
-                &mut client,
-                &serde_json::json!([{"scope": scope, "signature": signature}]),
-            )
-            .unwrap();
-            client.write_all(b"\n").unwrap();
-            let mut reader = BufReader::new(client);
-            let mut line = String::new();
-            reader.read_line(&mut line).unwrap();
-            let frame: serde_json::Value = serde_json::from_str(&line).unwrap();
-            assert_eq!(frame[0]["snapshot"]["messages"][0]["subject"], "First");
-            fs::write(&registry.keys, "").unwrap();
-            line.clear();
-            assert_eq!(reader.read_line(&mut line).unwrap(), 0);
-        });
+        for tool in ["claude", "antigravity", "codex"] {
+            scope.tool = tool.into();
+            set(&scope);
+            let (mut client, server) = UnixStream::pair().unwrap();
+            client
+                .set_read_timeout(Some(Duration::from_secs(6)))
+                .unwrap();
+            thread::scope(|thread| {
+                thread.spawn(|| stream(server, &cache, &registry).unwrap());
+                let signature = signed(&mut client, &key, "agentmail-watch-v1");
+                serde_json::to_writer(
+                    &mut client,
+                    &serde_json::json!([{"scope": scope, "signature": signature}]),
+                )
+                .unwrap();
+                client.write_all(b"\n").unwrap();
+                let mut reader = BufReader::new(client);
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                if tool == "codex" {
+                    assert!(line.is_empty());
+                    return;
+                }
+                let frame: serde_json::Value = serde_json::from_str(&line).unwrap();
+                assert_eq!(frame[0]["scope"]["tool"], tool);
+                assert_eq!(frame[0]["snapshot"]["messages"][0]["subject"], "First");
+                fs::write(&registry.keys, "").unwrap();
+                line.clear();
+                assert_eq!(reader.read_line(&mut line).unwrap(), 0);
+            });
+        }
     }
 }
